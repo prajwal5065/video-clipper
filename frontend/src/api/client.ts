@@ -17,10 +17,13 @@ async function readDetail(res: Response): Promise<string> {
   return `Request failed (${res.status})`;
 }
 
+const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+const apiUrl = (path: string) => `${API_BASE}${path}`;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, init);
+    res = await fetch(apiUrl(path), init);
   } catch {
     throw new ApiError(0, "Cannot reach the Video Clipper server. Is it running (py -3.11 -m server)?");
   }
@@ -52,17 +55,17 @@ export const api = {
     request<MetaBody>(`/api/jobs/${jid}/clips/${cid}/metadata`, json("PUT", body)),
   uploadClip: (jid: string, cid: string, body: UploadBody) =>
     request<{ started: boolean }>(`/api/jobs/${jid}/clips/${cid}/upload`, json("POST", body)),
-  previewUrl: (jobId: string, clipId: string, rev: number) => `/api/jobs/${jobId}/clips/${clipId}/preview?v=${rev}`,
-  frameUrl: (jobId: string, t: number, w = 360) => `/api/jobs/${jobId}/frame?t=${t.toFixed(2)}&w=${w}`,
-  videoUrl: (jobId: string, clipId: string, rev = 1) => `/api/jobs/${jobId}/clips/${clipId}/video?v=${rev}`,
-  downloadUrl: (jobId: string, clipId: string) => `/api/jobs/${jobId}/clips/${clipId}/download`,
+  previewUrl: (jobId: string, clipId: string, rev: number) => apiUrl(`/api/jobs/${jobId}/clips/${clipId}/preview?v=${rev}`),
+  frameUrl: (jobId: string, t: number, w = 360) => apiUrl(`/api/jobs/${jobId}/frame?t=${t.toFixed(2)}&w=${w}`),
+  videoUrl: (jobId: string, clipId: string, rev = 1) => apiUrl(`/api/jobs/${jobId}/clips/${clipId}/video?v=${rev}`),
+  downloadUrl: (jobId: string, clipId: string) => apiUrl(`/api/jobs/${jobId}/clips/${clipId}/download`),
 };
 
 /** Upload with progress (fetch cannot report upload progress, XMLHttpRequest can). */
 export function uploadVideo(file: File, onProgress: (fraction: number) => void) {
   return new Promise<{ path: string; name: string; size: number }>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/uploads");
+    xhr.open("POST", apiUrl("/api/uploads"));
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText));
