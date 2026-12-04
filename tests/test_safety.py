@@ -45,6 +45,11 @@ def test_requests_for_other_host_names_are_refused(client):
     assert client.get("/api/health", headers={"Host": "video-clipper-7t2e.onrender.com"}).status_code == 200
     assert client.get("/api/health", headers={"Host": "evil.example.com"}).status_code == 400
 
+    vercel_cors = client.get("/api/health", headers={"Origin": "https://video-clipper-ochre.vercel.app"})
+    assert vercel_cors.headers.get("access-control-allow-origin") == "https://video-clipper-ochre.vercel.app"
+    evil_cors = client.get("/api/health", headers={"Origin": "https://evil.example.com"})
+    assert "access-control-allow-origin" not in evil_cors.headers
+
 
 def test_env_configured_hosts_and_cors_origins_are_enforced(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient

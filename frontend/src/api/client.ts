@@ -17,19 +17,44 @@ async function readDetail(res: Response): Promise<string> {
   return `Request failed (${res.status})`;
 }
 
-const API_BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+const PRODUCTION_API_URL = "https://video-clipper-7t2e.onrender.com";
+
+function resolveApiBase(): string {
+  const configured = (import.meta.env.VITE_API_URL ?? "").trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  if (
+    import.meta.env.PROD &&
+    typeof window !== "undefined" &&
+    !["127.0.0.1", "localhost"].includes(window.location.hostname)
+  ) {
+    return PRODUCTION_API_URL;
+  }
+  return "";
+}
+
+const API_BASE = resolveApiBase();
 const apiUrl = (path: string) => `${API_BASE}${path}`;
+
+function unreachableMessage(): string {
+  return API_BASE
+    ? `Cannot reach the Video Clipper server at ${API_BASE}. It may be starting up—please try again in a moment.`
+    : "Cannot reach the Video Clipper server. Is it running (py -3.11 -m server)?";
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(apiUrl(path), init);
   } catch {
-    throw new ApiError(0, "Cannot reach the Video Clipper server. Is it running (py -3.11 -m server)?");
+    throw new ApiError(0, unreachableMessage());
   }
   if (!res.ok) throw new ApiError(res.status, await readDetail(res));
   if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new ApiError(res.status, "Server returned an unexpected response (expected JSON).");
+  }
 }
 
 const json = (method: string, body?: unknown): RequestInit => ({
@@ -68,10 +93,22 @@ export function uploadVideo(file: File, onProgress: (fraction: number) => void) 
     xhr.open("POST", apiUrl("/api/uploads"));
     xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText));
-      else reject(new ApiError(xhr.status, `Upload failed (${xhr.status})`));
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText));
+        } catch {
+          reject(new ApiError(xhr.status, "Server returned an unexpected response during upload."));
+        }
+      } else {
+        let message = `Upload failed (${xhr.status})`;
+        try {
+          const body = JSON.parse(xhr.responseText);
+          if (typeof body?.detail === "string") message = body.detail;
+        } catch { /* not JSON */ }
+        reject(new ApiError(xhr.status, message));
+      }
     };
-    xhr.onerror = () => reject(new ApiError(0, "Cannot reach the Video Clipper server."));
+    xhr.onerror = () => reject(new ApiError(0, unreachableMessage()));
     const form = new FormData();
     form.append("file", file);
     xhr.send(form);

@@ -20,7 +20,11 @@ from .schemas import EditSpec, GenerateMetaBody, JobSpec, MetaBody, UploadBody
 WEBUI_DIR = Path(__file__).resolve().parent.parent / "webui"  # the built React app, if present
 
 DEFAULT_ALLOWED_HOSTS = ("127.0.0.1", "localhost", "testserver", "video-clipper-7t2e.onrender.com")
-DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://video-clipper-ochre.vercel.app",
+)
 
 
 def _normalize_host(value):
