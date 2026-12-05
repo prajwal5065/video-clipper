@@ -59,6 +59,18 @@ Choose how the clips are made in step 3 (**Method**):
 The light methods are for a small computer or a cheap server. They need `GEMINI_API_KEY` (as always) and FFmpeg, but not Whisper or OpenCV: on a server install `pip install -r requirements-lite.txt` instead of `requirements.txt`.
 Good to know: a light cut starts at a keyframe, so a clip may begin a second or two before the start you set (it ends exactly where it should). Captions from Gemini have less exact timing than Whisper's, and when a video has its own captions they are used instead, which is free and instant. Links from a cloud server may be blocked by YouTube; uploading the file always works.
 
+## Putting it online (Render backend + Vercel frontend)
+
+The repository has a `Dockerfile` (FFmpeg included) and a `render.yaml`. On Render choose **New + > Blueprint** (or a Docker web service), add `GEMINI_API_KEY`, and set `FRONTEND_URL` to your Vercel address. The server reads `PORT`, `RENDER_EXTERNAL_HOSTNAME`, `ALLOWED_HOSTS`, `FRONTEND_URL` and `CORS_ORIGINS` itself; on Vercel set `VITE_API_URL` to the Render address.
+
+By default the image only supports the **light methods** (small memory; see above). For the Full method build with `--build-arg REQUIREMENTS=requirements.txt` on a plan with 2 GB+ RAM.
+
+What does not work on a server yet:
+- **Uploading to YouTube**: the Google sign-in opens a window on the computer that runs the server. It needs a web sign-in flow first.
+- **Links from YouTube** may be blocked for cloud IP addresses. Uploading the video file always works.
+- **No login on the app itself**: anyone who knows the address can use your Gemini key. Do not share the address until a password is added.
+- **The disk**: without a persistent disk (paid plan) jobs and clips disappear on restart.
+
 ## YouTube setup (one time)
 
 An API key cannot upload videos; YouTube needs a Google sign-in (OAuth).
