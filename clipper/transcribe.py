@@ -33,13 +33,13 @@ def fingerprint(video_path):
     return hashlib.sha1(f"{p.resolve()}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8")).hexdigest()[:10]
 
 
-def _threads():
-    """CPU threads for Whisper. faster-whisper uses only 4 unless told otherwise, which leaves most of a modern
-    CPU idle. WHISPER_THREADS overrides."""
+def _threads(device="auto"):
+    """CPU threads for Whisper: at most 4 by default, because more threads can trigger Intel MKL memory errors
+    (mkl_malloc) on some computers. WHISPER_THREADS overrides (for example 8 on a machine without that problem)."""
     env = os.environ.get("WHISPER_THREADS", "").strip()
     if env.isdigit() and int(env) > 0:
         return int(env)
-    return max(4, min(os.cpu_count() or 4, 8))
+    return min(4, os.cpu_count() or 4) if device in ("auto", "cpu") else 0
 
 
 def _beam():
@@ -65,12 +65,13 @@ def _wav_seconds(path):
         return w.getnframes() / w.getframerate()
 
 
-def transcribe(video_path, model_size="small", device="auto", compute_type="int8", chunk_seconds=600,
+def transcribe(video_path, model_size="base", device="auto", compute_type="int8", chunk_seconds=120,
                on_progress=None):
     """on_progress(done_seconds, total_seconds) is called as audio gets transcribed."""
+    import os
     from faster_whisper import WhisperModel  # imported lazily: heavy
 
-    threads, beam = _threads(), _beam()
+    threads, beam = _threads(device), _beam()
     model = WhisperModel(model_size, device=device, compute_type=compute_type, cpu_threads=threads)
     used = getattr(getattr(model, "model", None), "device", device)
     print(f"[speed] Whisper '{model_size}' on {used} ({compute_type}), {threads} CPU threads, beam {beam}", flush=True)
@@ -82,7 +83,16 @@ def transcribe(video_path, model_size="small", device="auto", compute_type="int8
         if on_progress:
             on_progress(0.0, total)
         for chunk, dur in zip(chunks, durations):
-            raw, _info = model.transcribe(str(chunk), word_timestamps=True, vad_filter=True, beam_size=beam)
+            # beam_size 1 (greedy) is much faster on CPU; condition_on_previous_text=False prevents hallucination
+            # loops on long videos (WHISPER_BEAM_SIZE overrides the beam size)
+            raw, _info = model.transcribe(
+                str(chunk),
+                beam_size=beam,
+                best_of=1,
+                word_timestamps=True,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
             for s in raw:
                 words = [Word(w.start + offset, w.end + offset, w.word.strip())
                          for w in (s.words or []) if w.word.strip()]

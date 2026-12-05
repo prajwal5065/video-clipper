@@ -19,6 +19,41 @@ from .schemas import EditSpec, GenerateMetaBody, JobSpec, MetaBody, UploadBody
 
 WEBUI_DIR = Path(__file__).resolve().parent.parent / "webui"  # the built React app, if present
 
+DEFAULT_ALLOWED_HOSTS = ("127.0.0.1", "localhost", "testserver", "video-clipper-7t2e.onrender.com")
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://video-clipper-ochre.vercel.app",
+)
+
+
+def _normalize_host(value):
+    host = value.strip()
+    if "://" in host:
+        host = host.split("://", 1)[1]
+    host = host.split("/", 1)[0].split(":", 1)[0].strip()
+    return "" if not host or host == "*" else host
+
+
+def _allowed_hosts():
+    hosts = list(DEFAULT_ALLOWED_HOSTS)
+    raw = [os.environ.get("RENDER_EXTERNAL_HOSTNAME", ""), *os.environ.get("ALLOWED_HOSTS", "").split(",")]
+    for item in raw:
+        host = _normalize_host(item)
+        if host and host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
+def _cors_origins():
+    origins = list(DEFAULT_CORS_ORIGINS)
+    raw = [os.environ.get("FRONTEND_URL", ""), *os.environ.get("CORS_ORIGINS", "").split(",")]
+    for item in raw:
+        origin = item.strip().rstrip("/")
+        if origin and origin != "*" and origin not in origins:
+            origins.append(origin)
+    return origins
+
 FRAMING = [
     {"id": "face", "label": "Follow the face", "description": "Fills the screen and keeps the speaker in frame; cuts off the sides."},
     {"id": "center", "label": "Center crop", "description": "Fills the screen with the middle of the picture; cuts off the sides."},
@@ -40,12 +75,20 @@ def create_app(root=None, webui_dir=None):
     store = JobStore(root or os.environ.get("CLIPPER_DATA_DIR", "output"))
     app = FastAPI(title="Video Clipper API", docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.store = store
-    # The app can upload to your YouTube channel, so it only answers requests addressed to this computer.
-    # (A web page cannot make a browser send another Host header, which is what DNS-rebinding attacks need.)
+    # Allow localhost, the Render deployment host, and any explicitly configured hosts; reject unknown Host headers.
     # "testserver" is the host name FastAPI's test client uses.
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
-    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-                       allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts())
+    origin_regex = os.environ.get("CORS_ORIGIN_REGEX", "").strip() or None
+    if origin_regex in (".*", "^.*$"):
+        origin_regex = None
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins(),
+        allow_origin_regex=origin_regex,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["Content-Disposition"],
+    )
 
     @app.exception_handler(ApiError)
     async def api_error(_request, e: ApiError):

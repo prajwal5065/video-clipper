@@ -27,14 +27,15 @@ def fake_whisper(monkeypatch):
     return _FakeWhisper
 
 
-def test_whisper_uses_more_than_four_threads_and_greedy_decoding(fake_whisper, video, monkeypatch):
+def test_whisper_keeps_the_four_thread_cap_and_uses_greedy_decoding(fake_whisper, video, monkeypatch):
     from clipper import transcribe as tr
     monkeypatch.delenv("WHISPER_THREADS", raising=False)
     monkeypatch.delenv("WHISPER_BEAM_SIZE", raising=False)
     monkeypatch.setattr("os.cpu_count", lambda: 16)
     tr.transcribe(video, "tiny")
-    assert fake_whisper.created[-1]["cpu_threads"] == 8
+    assert fake_whisper.created[-1]["cpu_threads"] == 4, "more threads can cause Intel MKL memory errors"
     assert fake_whisper.created[-1]["beam_size"] == 1
+    assert fake_whisper.created[-1]["condition_on_previous_text"] is False
 
 
 def test_whisper_settings_can_be_overridden(fake_whisper, video, monkeypatch):
@@ -46,11 +47,14 @@ def test_whisper_settings_can_be_overridden(fake_whisper, video, monkeypatch):
     assert fake_whisper.created[-1]["beam_size"] == 5
 
 
-def test_whisper_never_drops_below_four_threads(monkeypatch):
+def test_default_threads_follow_the_cpu_but_never_exceed_four(monkeypatch):
     from clipper import transcribe as tr
     monkeypatch.delenv("WHISPER_THREADS", raising=False)
     monkeypatch.setattr("os.cpu_count", lambda: 2)
-    assert tr._threads() == 4
+    assert tr._threads("cpu") == 2
+    monkeypatch.setattr("os.cpu_count", lambda: 32)
+    assert tr._threads("auto") == 4
+    assert tr._threads("cuda") == 0, "GPU runs do not use CPU threads"
 
 
 def _fake_cascade(monkeypatch):
