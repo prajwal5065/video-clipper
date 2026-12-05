@@ -57,6 +57,61 @@ describe("Create page", () => {
     });
   });
 
+  it("Light cut sends quality 'copy' without captions and hides what it does not use", async () => {
+    const calls = mockApi({ "GET /api/config": config, "POST /api/jobs": () => ({ ...done, id: "lc1" }) });
+    renderRoute(<CreatePage />);
+    await ready();
+    await userEvent.type(screen.getByLabelText("Video link"), "https://youtu.be/abc");
+    await userEvent.click(screen.getByRole("radio", { name: "Light cut" }));
+    expect(screen.getByText(/without re-encoding/i)).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /follow the face/i })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "High" })).toBeNull();
+    expect(screen.queryByLabelText("Burn in captions")).toBeNull();
+    expect(screen.queryByLabelText("Speech model (Whisper)")).toBeNull();
+    expect(screen.queryByLabelText("Processor")).toBeNull();
+    expect(screen.getByLabelText("AI model (Gemini)")).toBeInTheDocument();
+    await userEvent.click(generate());
+    await screen.findByText("JOB PAGE");
+    expect(calls.find((c) => c.method === "POST" && c.url === "/api/jobs")!.body).toMatchObject({ quality: "copy", captions: false });
+  });
+
+  it("Light vertical sends quality 'lite', cannot follow faces, and keeps captions", async () => {
+    const calls = mockApi({ "GET /api/config": config, "POST /api/jobs": () => ({ ...done, id: "lv1" }) });
+    renderRoute(<CreatePage />);
+    await ready();
+    await userEvent.type(screen.getByLabelText("Video link"), "https://youtu.be/abc");
+    await userEvent.click(screen.getByRole("radio", { name: "Light vertical" }));
+    expect(screen.queryByRole("radio", { name: /follow the face/i })).toBeNull();
+    expect(screen.getByLabelText("Burn in captions")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Speech model (Whisper)")).toBeNull();
+    await userEvent.click(generate());
+    await screen.findByText("JOB PAGE");
+    expect(calls.find((c) => c.method === "POST" && c.url === "/api/jobs")!.body)
+      .toMatchObject({ quality: "lite", crop: "center", captions: true });
+  });
+
+  it("the Full method still shows everything", async () => {
+    mockApi({ "GET /api/config": config });
+    renderRoute(<CreatePage />);
+    await ready();
+    expect(screen.getByRole("radio", { name: "Full" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: /follow the face/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Speech model (Whisper)")).toBeInTheDocument();
+  });
+
+  it("remembers the method, and 'Try again' on a light job opens with that method", async () => {
+    mockApi({ "GET /api/config": config });
+    localStorage.setItem("vc.settings", JSON.stringify({ method: "lite" }));
+    const first = renderRoute(<CreatePage />);
+    await ready();
+    expect(screen.getByRole("radio", { name: "Light vertical" })).toHaveAttribute("aria-checked", "true");
+    first.unmount?.();
+    localStorage.clear();
+    renderRoute(<CreatePage />, { state: { spec: { ...failed.spec, quality: "copy" } } });
+    await screen.findAllByRole("tablist");
+    expect((await screen.findAllByRole("radio", { name: "Light cut" })).at(-1)).toHaveAttribute("aria-checked", "true");
+  });
+
   it("local paths are sent as paths, quotes removed", async () => {
     const calls = mockApi({ "GET /api/config": config, "POST /api/jobs": () => ({ ...done, id: "p1" }) });
     renderRoute(<CreatePage />);

@@ -33,6 +33,22 @@ const openEditor = async () => {
 const body = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c.url.endsWith("/edit")).at(-1)!.body;
 
 describe("Clip editor", () => {
+  it("a light cut has no framing or captions to edit, only the start and end", async () => {
+    setup(withClip(done as unknown as Job, { quality: "copy" }));
+    const dialog = await openEditor();
+    expect(within(dialog).getByText(/without re-encoding/i)).toBeInTheDocument();
+    expect(within(dialog).queryByText("Framing")).toBeNull();
+    expect(within(dialog).queryByLabelText("Caption text")).toBeNull();
+    expect(within(dialog).getByLabelText("Start (seconds)")).toBeInTheDocument();
+  });
+
+  it("a light vertical clip cannot follow faces", async () => {
+    setup(withClip(done as unknown as Job, { quality: "lite", crop: "center" }));
+    const dialog = await openEditor();
+    expect(within(dialog).queryByRole("radio", { name: /follow the face/i })).toBeNull();
+    expect(within(dialog).getByLabelText("Caption text")).toBeInTheDocument();
+  });
+
   it("opens from the card with the clip's current trim and frames from the source video", async () => {
     setup();
     const dialog = await openEditor();

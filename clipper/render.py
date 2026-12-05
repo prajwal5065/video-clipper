@@ -21,6 +21,11 @@ QUALITY = {
     "standard": dict(w=1080, h=1920, crf=20, preset="veryfast", audio="160k", max_height=1080, sharpen=False),
     "high":     dict(w=1080, h=1920, crf=17, preset="medium",   audio="192k", max_height=1440, sharpen=True),
     "max":      dict(w=1080, h=1920, crf=14, preset="slow",     audio="256k", max_height=2160, sharpen=True),
+    # Light methods (for a small computer or server):
+    #   lite: vertical 720x1280, fastest encoder settings, centre crop (no face search)
+    #   copy: no re-encoding at all, the original picture and sound are cut out untouched
+    "lite":     dict(w=720,  h=1280, crf=26, preset="ultrafast", audio="128k", max_height=720,  sharpen=False),
+    "copy":     dict(w=0,    h=0,    crf=0,  preset="",          audio="",     max_height=1080, sharpen=False),
 }
 SHARPEN = "unsharp=5:5:0.7:5:5:0.0"  # mild, luma only: brings back detail lost when enlarging a crop
 
@@ -64,13 +69,36 @@ def _framing_filter(mode, face_frac, w=1080, h=1920, sharpen=False):
             f"scale={w}:{h}:flags=lanczos{sh}")
 
 
+def _copy_cut(video, start, end, out_file, tmp_file, on_progress=None):
+    """Cut [start, end] without re-encoding: the original picture and sound, untouched, and almost no CPU.
+    A cut can only begin at a keyframe, so the clip may start a little earlier than asked (never later, so no
+    sentence is cut off); it ends exactly at `end`."""
+    if on_progress:
+        on_progress(0.0)
+    base = ["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start:.3f}", "-i", str(Path(video).resolve()),
+            "-t", f"{end - start:.3f}", "-map", "0:v:0", "-map", "0:a:0?"]
+    tail = ["-avoid_negative_ts", "make_zero", "-movflags", "+faststart", str(tmp_file)]
+    log = []
+    # second try: only the sound is converted (some sources, e.g. Opus audio, cannot be copied into an .mp4)
+    for codecs in (["-c", "copy"], ["-c:v", "copy", "-c:a", "aac", "-b:a", "160k"]):
+        r = subprocess.run(base + codecs + tail, capture_output=True, text=True)
+        if r.returncode == 0 and tmp_file.exists() and tmp_file.stat().st_size > 0:
+            os.replace(tmp_file, out_file)
+            if on_progress:
+                on_progress(1.0)
+            return out_file
+        tmp_file.unlink(missing_ok=True)
+        log = (r.stderr or "").strip().splitlines()[-3:]
+    raise RuntimeError("FFmpeg failed: " + " | ".join(log))
+
+
 def render_clip(video, clip, segments, out_dir, index, captions=True, crop="face", style="classic",
                 on_progress=None, words=None, out_name=None, preview=False, quality="standard"):
     """on_progress(fraction 0..1) is called while FFmpeg encodes this clip.
     words:    optional replacement caption words (absolute times), e.g. after the user fixed spelling.
     out_name: output file name (default: <index>-<title>.mp4).
     preview:  fast low-resolution render (540x960) for checking an edit before saving.
-    quality:  one of QUALITY (draft / standard / high / max)."""
+    quality:  one of QUALITY (draft / standard / high / max, or the light methods lite / copy)."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     start, end = float(clip["start"]), float(clip["end"])
@@ -79,6 +107,11 @@ def render_clip(video, clip, segments, out_dir, index, captions=True, crop="face
     # FFmpeg writes to a temp file; it replaces out_file only when it succeeds, so a failed or cancelled
     # render never destroys the clip that is already there.
     tmp_file = out_dir / f"{out_file.stem}.part.mp4"
+
+    if quality == "copy":  # no re-encoding: framing and captions do not apply
+        return _copy_cut(video, start, end, out_file, tmp_file, on_progress)
+    if quality == "lite" and crop == "face":
+        crop = "center"  # finding faces needs OpenCV and time; the light method uses the middle of the picture
 
     frac = face_center(video, start, end) if crop == "face" else None
     q = QUALITY.get(quality, QUALITY["standard"])

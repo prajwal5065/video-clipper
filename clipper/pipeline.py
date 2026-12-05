@@ -2,6 +2,7 @@
 download -> transcribe -> pick moments -> render clips."""
 from pathlib import Path
 
+from . import lite
 from . import transcribe as tr
 from .download import download
 from .metadata import transcript_for
@@ -55,11 +56,16 @@ def process(spec, out_dir, cache_dir, report):
         report("download", 0.10, "Using the local file")
     duration = video_duration(src)
 
-    # 2. transcript (cached per video + Whisper model)
-    cache_file = cache_dir / "transcripts" / f"{src.stem}-{tr.fingerprint(src)}__{spec['whisper']}.json"
+    # 2. transcript (cached per video + Whisper model; the light methods use captions or Gemini, not Whisper)
+    light = lite.is_light(quality)
+    cache_file = cache_dir / "transcripts" / f"{src.stem}-{tr.fingerprint(src)}__{'light' if light else spec['whisper']}.json"
     if cache_file.exists():
         segments = tr.load(cache_file)
         report("transcribe", 0.60, "Using the saved transcript")
+    elif light:
+        segments = lite.light_segments(spec, src, report)
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        tr.save(segments, cache_file)
     else:
         report("transcribe", 0.10, f"Loading Whisper '{spec['whisper']}' (the first run downloads the model)")
 
