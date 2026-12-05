@@ -46,6 +46,19 @@ Caption styles: classic, hormozi, mrbeast, minimal.
 
 The picture can never be sharper than the source video. Cropping a widescreen video to vertical uses only about a third of its pixels, so crop modes look softer than the full-frame modes. YouTube re-compresses uploads, so Max rarely looks better than High there.
 
+### Methods: Full or Light
+
+Choose how the clips are made in step 3 (**Method**):
+
+| Method | Transcript | Cutting | Needs |
+|---|---|---|---|
+| **Full** (default) | Whisper on this computer | re-encoded, face-following vertical crop, burned-in captions | a fast computer (1-2 GB RAM for Whisper) |
+| **Light vertical** | the video's own captions (links) or Gemini listening to the audio | re-encoded once, vertical 720x1280, centre crop, captions | little RAM and CPU |
+| **Light cut** | same as above | **not re-encoded**: the original picture and sound, same shape, no captions | almost no CPU |
+
+The light methods are for a small computer or a cheap server. They need `GEMINI_API_KEY` (as always) and FFmpeg, but not Whisper or OpenCV: on a server install `pip install -r requirements-lite.txt` instead of `requirements.txt`.
+Good to know: a light cut starts at a keyframe, so a clip may begin a second or two before the start you set (it ends exactly where it should). Captions from Gemini have less exact timing than Whisper's, and when a video has its own captions they are used instead, which is free and instant. Links from a cloud server may be blocked by YouTube; uploading the file always works.
+
 ## YouTube setup (one time)
 
 An API key cannot upload videos; YouTube needs a Google sign-in (OAuth).

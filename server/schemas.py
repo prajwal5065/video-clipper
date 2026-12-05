@@ -7,7 +7,7 @@ from clipper.captions import STYLES
 from clipper.download import is_url
 
 Crop = Literal["face", "center", "fit", "fit-black"]
-Quality = Literal["draft", "standard", "high", "max"]
+Quality = Literal["draft", "standard", "high", "max", "lite", "copy"]  # lite / copy = light methods
 Whisper = Literal["tiny", "base", "small", "medium", "large-v3"]
 
 

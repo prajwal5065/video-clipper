@@ -1,6 +1,10 @@
 // Shapes returned by the Python API (see server/jobs.py). Fixtures in src/test/fixtures are real API output.
 export type Crop = "face" | "center" | "fit" | "fit-black";
 export type Quality = "draft" | "standard" | "high" | "max";
+/** How clips are made: "full" (Whisper, face framing, captions) or a light method for a small computer or server. */
+export type Method = "full" | "lite" | "copy";
+/** What a job stores as its quality: one of the four levels (full) or the light method's name. */
+export type SpecQuality = Quality | "lite" | "copy";
 export type Status = "queued" | "running" | "done" | "failed" | "cancelled" | "interrupted";
 export type Stage = "queued" | "download" | "transcribe" | "select" | "render" | "done";
 
@@ -22,7 +26,7 @@ export interface Config {
 export interface JobSpec {
   source_type: "link" | "path"; source: string; clips: number; min_len: number; max_len: number;
   whisper: string; device: "auto" | "cpu" | "cuda"; compute_type: "int8" | "float16";
-  crop: Crop; quality: Quality; captions: boolean; style: string; model: string | null;
+  crop: Crop; quality: SpecQuality; captions: boolean; style: string; model: string | null;
 }
 
 export interface DownloadInfo {
@@ -32,7 +36,7 @@ export interface DownloadInfo {
 
 export interface Clip {
   id: string; index: number; title: string; reason: string; score: number | null; start: number; end: number;
-  file: string; crop: Crop; style: string; captions: boolean; quality: Quality; rev: number;
+  file: string; crop: Crop; style: string; captions: boolean; quality: SpecQuality; rev: number;
   meta: { title: string; description: string; hashtags: string[]; tags: string[] } | null;
   yt: { state: "uploading" | "done" | "error"; account: string; url: string | null; error: string | null;
         scheduled: string | null; message?: string } | null;

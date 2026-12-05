@@ -1,0 +1,10 @@
+# For a small computer or server that only uses the light methods (Method: Light vertical / Light cut):
+# no Whisper and no OpenCV, so it needs far less memory. FFmpeg must be installed as well.
+google-genai>=1.0.0
+python-dotenv>=1.0.0
+yt-dlp
+google-api-python-client
+google-auth-oauthlib
+fastapi
+uvicorn
+python-multipart

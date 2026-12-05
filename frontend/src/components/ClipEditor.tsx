@@ -38,9 +38,11 @@ export function ClipEditor({ job, clip, onClose }: { job: Job; clip: Clip; onClo
   const limit = job.duration ?? clip.end + 120;
 
   const [range, setRange] = useState<[number, number]>([clip.start, clip.end]);
-  const [crop, setCrop] = useState(clip.crop);
+  const cutOnly = clip.quality === "copy"; // a light cut is the original video, so there is no framing or captions
+  const lite = clip.quality === "lite"; // the light vertical method does not follow faces
+  const [crop, setCrop] = useState(lite && clip.crop === "face" ? "center" : clip.crop);
   const [style, setStyle] = useState(clip.style);
-  const [captions, setCaptions] = useState(clip.captions);
+  const [captions, setCaptions] = useState(clip.captions && !cutOnly);
   const [text, setText] = useState<string | null>(null); // null = not touched
   const [start, end] = range;
 
@@ -142,10 +144,15 @@ export function ClipEditor({ job, clip, onClose }: { job: Job; clip: Clip; onClo
 
       <section aria-label="Look" className="space-y-5">
         <h3 className="text-sm font-semibold">Look</h3>
-        {config ? (
+        {cutOnly ? (
+          <p className="text-sm text-muted">
+            This clip was cut from the original video without re-encoding, so it keeps the original shape and has no
+            captions. You can change the start and end. A clip may begin a second or two before the start you set.
+          </p>
+        ) : config ? (
           <>
             <Field label="Framing">
-              <FramingPicker value={crop} options={config.framing} onChange={setCrop} />
+              <FramingPicker value={crop} options={lite ? config.framing.filter((f) => f.id !== "face") : config.framing} onChange={setCrop} />
             </Field>
             <div className="grid items-end gap-4 sm:grid-cols-2">
               <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface-2/50 px-4 py-3">
@@ -162,6 +169,7 @@ export function ClipEditor({ job, clip, onClose }: { job: Job; clip: Clip; onClo
         ) : <p className="text-sm text-muted">Loading...</p>}
       </section>
 
+      {!cutOnly && (
       <section aria-label="Caption words">
         <h3 className="mb-1 text-sm font-semibold">Caption text</h3>
         <p className="mb-2 text-xs text-muted">Fix spelling or names. Keep the same number of words so the timing still fits.</p>
@@ -172,6 +180,7 @@ export function ClipEditor({ job, clip, onClose }: { job: Job; clip: Clip; onClo
         />
         {caption.data && <p className="mt-1 text-right text-xs tabular-nums text-muted">{wordCount} of {caption.data.count} words</p>}
       </section>
+      )}
     </Sheet>
   );
 }

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useConfig } from "../api/hooks";
-import type { Config, Crop, JobSpec, Quality } from "../api/types";
+import type { Config, Crop, JobSpec, Method, Quality } from "../api/types";
 import { FramingPicker } from "../components/FramingPicker";
 import { SourcePicker, type Source } from "../components/SourcePicker";
 import { Alert } from "../components/ui/Alert";
@@ -12,8 +12,15 @@ import { Button } from "../components/ui/Button";
 import { Badge, Card, SectionTitle } from "../components/ui/Card";
 import { Field, RangeSlider, Segmented, Select, Slider, Switch } from "../components/ui/Controls";
 
+export const METHODS: { id: Method; label: string; description: string }[] = [
+  { id: "full", label: "Full", description: "The best result: speech recognition on this computer, face-following vertical crop and burned-in captions. Needs a fast computer." },
+  { id: "lite", label: "Light vertical", description: "For a small computer or server. Vertical 720p from the middle of the picture, fastest encoding. The transcript comes from the video's captions or from Gemini." },
+  { id: "copy", label: "Light cut", description: "Cuts the original video without re-encoding: same quality, almost no CPU. Not vertical, no captions. A clip may start a second or two early." },
+];
+const asMethod = (v: unknown): Method => (v === "lite" || v === "copy" ? v : "full");
+
 export interface Settings {
-  clips: number; minLen: number; maxLen: number; crop: Crop; quality: Quality; captions: boolean; style: string;
+  method: Method; clips: number; minLen: number; maxLen: number; crop: Crop; quality: Quality; captions: boolean; style: string;
   whisper: string; device: "auto" | "cpu" | "cuda"; computeType: "int8" | "float16"; model: string;
 }
 const KEY = "vc.settings";
@@ -26,19 +33,23 @@ export function initialSettings(config: Config, retry?: JobSpec): Settings {
   const pick = <T extends string>(v: unknown, allowed: string[], fallback: T): T =>
     (typeof v === "string" && allowed.includes(v) ? v : fallback) as T;
   const base: Settings = {
-    clips: d.clips, minLen: d.min_len, maxLen: d.max_len, crop: d.crop, quality: d.quality, captions: d.captions,
+    method: "full", clips: d.clips, minLen: d.min_len, maxLen: d.max_len, crop: d.crop, quality: d.quality, captions: d.captions,
     style: d.style, whisper: d.whisper, device: d.device, computeType: d.compute_type, model: d.gemini_model,
   };
   const from: Partial<Settings> = retry
-    ? { clips: retry.clips, minLen: retry.min_len, maxLen: retry.max_len, crop: retry.crop, quality: retry.quality,
+    ? { method: asMethod(retry.quality), clips: retry.clips, minLen: retry.min_len, maxLen: retry.max_len, crop: retry.crop,
+        quality: retry.quality as Quality,
         captions: retry.captions, style: retry.style, whisper: retry.whisper, device: retry.device,
         computeType: retry.compute_type, model: retry.model ?? d.gemini_model }
     : saved;
+  const method = asMethod(from.method);
+  const crop = pick(from.crop, config.framing.map((f) => f.id), base.crop);
   return {
+    method,
     clips: typeof from.clips === "number" ? Math.min(20, Math.max(1, from.clips)) : base.clips,
     minLen: typeof from.minLen === "number" ? from.minLen : base.minLen,
     maxLen: typeof from.maxLen === "number" ? from.maxLen : base.maxLen,
-    crop: pick(from.crop, config.framing.map((f) => f.id), base.crop),
+    crop: method === "lite" && crop === "face" ? "center" : crop, // the light vertical method does not follow faces
     quality: pick(from.quality, config.quality.map((q) => q.id), base.quality),
     captions: typeof from.captions === "boolean" ? from.captions : base.captions,
     style: pick(from.style, config.caption_styles, base.style),
@@ -61,6 +72,10 @@ function CreateForm({ config, retry }: { config: Config; retry?: JobSpec }) {
     onSuccess: (job) => { void qc.invalidateQueries({ queryKey: ["jobs"] }); navigate(`/jobs/${job.id}`); },
   });
 
+  const chooseMethod = (m: Method) =>
+    setS((p) => ({ ...p, method: m, crop: m === "lite" && p.crop === "face" ? "center" : p.crop }));
+  const method = METHODS.find((m) => m.id === s.method)!;
+  const framingOptions = s.method === "lite" ? config.framing.filter((f) => f.id !== "face") : config.framing;
   const framing = config.framing.find((f) => f.id === s.crop);
   const quality = config.quality.find((q) => q.id === s.quality);
   const canGenerate = !!source && config.gemini_key_set && !create.isPending;
@@ -70,8 +85,9 @@ function CreateForm({ config, retry }: { config: Config; retry?: JobSpec }) {
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode */ }
     create.mutate({
       source_type: source.source_type, source: source.source, clips: s.clips, min_len: s.minLen, max_len: s.maxLen,
-      whisper: s.whisper, device: s.device, compute_type: s.computeType, crop: s.crop, quality: s.quality,
-      captions: s.captions, style: s.style, model: s.model || null,
+      whisper: s.whisper, device: s.device, compute_type: s.computeType, crop: s.crop,
+      quality: s.method === "full" ? s.quality : s.method,
+      captions: s.method === "copy" ? false : s.captions, style: s.style, model: s.model || null,
     });
   }
 
@@ -108,15 +124,23 @@ function CreateForm({ config, retry }: { config: Config; retry?: JobSpec }) {
       <Card>
         <SectionTitle title="3. Look" hint="How the picture fits the vertical screen, the quality, and the captions." />
         <div className="space-y-6">
-          <Field label="Framing" hint={framing?.description}>
-            <FramingPicker value={s.crop} options={config.framing} onChange={(v) => set("crop", v)} />
+          <Field label="Method" hint={method.description}>
+            <Segmented label="Method" value={s.method} onChange={chooseMethod} options={METHODS.map((m) => ({ id: m.id, label: m.label }))} />
           </Field>
-          <Field label="Quality" hint={quality?.description}>
-            <Segmented
-              label="Quality" value={s.quality} onChange={(v) => set("quality", v)}
-              options={config.quality.map((q) => ({ id: q.id as Quality, label: q.label }))}
-            />
-          </Field>
+          {s.method !== "copy" && (
+            <Field label="Framing" hint={framing?.description}>
+              <FramingPicker value={s.crop} options={framingOptions} onChange={(v) => set("crop", v)} />
+            </Field>
+          )}
+          {s.method === "full" && (
+            <Field label="Quality" hint={quality?.description}>
+              <Segmented
+                label="Quality" value={s.quality} onChange={(v) => set("quality", v)}
+                options={config.quality.map((q) => ({ id: q.id as Quality, label: q.label }))}
+              />
+            </Field>
+          )}
+          {s.method !== "copy" && (
           <div className="grid items-end gap-4 sm:grid-cols-2">
             <div className="flex items-center justify-between gap-4 rounded-xl border border-line bg-surface-2/50 px-4 py-3">
               <div>
@@ -131,6 +155,7 @@ function CreateForm({ config, retry }: { config: Config; retry?: JobSpec }) {
               </Select>
             </Field>
           </div>
+          )}
         </div>
       </Card>
 
@@ -144,26 +169,32 @@ function CreateForm({ config, retry }: { config: Config; retry?: JobSpec }) {
             <ChevronDown className="size-4 text-muted transition group-open:rotate-180" aria-hidden />
           </summary>
           <div className="grid gap-5 border-t border-line px-5 py-5 sm:grid-cols-2 sm:px-6">
-            <Field label="Speech model (Whisper)" htmlFor="whisper" hint="Smaller is faster and uses less memory; larger is more accurate.">
-              <Select id="whisper" value={s.whisper} onChange={(e) => set("whisper", e.target.value)}>
-                {config.whisper_models.map((m) => <option key={m}>{m}</option>)}
-              </Select>
-            </Field>
+            {s.method === "full" && (
+              <Field label="Speech model (Whisper)" htmlFor="whisper" hint="Smaller is faster and uses less memory; larger is more accurate.">
+                <Select id="whisper" value={s.whisper} onChange={(e) => set("whisper", e.target.value)}>
+                  {config.whisper_models.map((m) => <option key={m}>{m}</option>)}
+                </Select>
+              </Field>
+            )}
             <Field label="AI model (Gemini)" htmlFor="model" hint="Used to choose the best moments.">
               <Select id="model" value={s.model} onChange={(e) => set("model", e.target.value)}>
                 {config.gemini_models.map((m) => <option key={m}>{m}</option>)}
               </Select>
             </Field>
-            <Field label="Processor" htmlFor="device">
-              <Select id="device" value={s.device} onChange={(e) => set("device", e.target.value as Settings["device"])}>
-                <option value="auto">Automatic</option><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU</option>
-              </Select>
-            </Field>
-            <Field label="Precision" htmlFor="compute" hint="int8 for CPU, float16 for an NVIDIA GPU.">
-              <Select id="compute" value={s.computeType} onChange={(e) => set("computeType", e.target.value as Settings["computeType"])}>
-                <option value="int8">int8</option><option value="float16">float16</option>
-              </Select>
-            </Field>
+            {s.method === "full" && (
+              <>
+                <Field label="Processor" htmlFor="device">
+                  <Select id="device" value={s.device} onChange={(e) => set("device", e.target.value as Settings["device"])}>
+                    <option value="auto">Automatic</option><option value="cpu">CPU</option><option value="cuda">NVIDIA GPU</option>
+                  </Select>
+                </Field>
+                <Field label="Precision" htmlFor="compute" hint="int8 for CPU, float16 for an NVIDIA GPU.">
+                  <Select id="compute" value={s.computeType} onChange={(e) => set("computeType", e.target.value as Settings["computeType"])}>
+                    <option value="int8">int8</option><option value="float16">float16</option>
+                  </Select>
+                </Field>
+              </>
+            )}
           </div>
         </details>
       </Card>
@@ -174,8 +205,8 @@ function CreateForm({ config, retry }: { config: Config; retry?: JobSpec }) {
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
           <Badge tone="accent">{s.clips} clips</Badge>
           <Badge>{s.minLen}–{s.maxLen} s</Badge>
-          <Badge>{framing?.label}</Badge>
-          <Badge>{quality?.label}</Badge>
+          {s.method !== "copy" && <Badge>{framing?.label}</Badge>}
+          <Badge>{s.method === "full" ? quality?.label : method.label}</Badge>
         </div>
         <Button variant="primary" size="lg" disabled={!canGenerate} loading={create.isPending} onClick={submit}>
           <Wand2 className="size-4" aria-hidden /> Generate clips
