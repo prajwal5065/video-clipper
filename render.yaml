@@ -1,0 +1,17 @@
+# Render blueprint: New + > Blueprint, pick this repository.
+# A persistent disk needs a paid plan; without it every restart deletes your jobs and clips.
+services:
+  - type: web
+    name: video-clipper
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: clipper-data
+      mountPath: /data
+      sizeGB: 5
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false          # you enter it in the Render dashboard
+      - key: FRONTEND_URL
+        value: https://video-clipper-ochre.vercel.app   # your Vercel address (allowed by CORS)

@@ -1,0 +1,22 @@
+# keep secrets and bulky files out of the image
+.git
+.github
+.env
+.env.*
+client_secret*.json
+token*.json
+output
+data
+__pycache__
+*.pyc
+.pytest_cache
+.venv
+venv
+node_modules
+frontend
+tests
+scripts
+*.mp4
+*.mov
+*.mkv
+*.webm
